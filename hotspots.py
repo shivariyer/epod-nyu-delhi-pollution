@@ -3,6 +3,8 @@
 #
 # Date: May 2020
 #
+# Updated: Apr 2022
+#
 # Author: Shiva R. Iyer
 #
 # ********************************************************************
@@ -15,9 +17,6 @@ import argparse
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-
-import tilemapbase
-tilemapbase.init()
 
 from tqdm import tqdm
 from geopy import distance
@@ -70,25 +69,23 @@ from geopy import distance
 
 
 # Temporal hotspot
-def is_win_thigh(win, ff):
+def win_thigh(win, ff):
     # "win" is of type numpy.ndarray
     c_ii = (len(win)-1)//2
     c = win[c_ii]
     m = np.maximum(win[:c_ii].max(), win[c_ii+1:].max())
-    r = c >= (1 + ff)*m
-    return r
+    return (c - m)
 
 
-def is_win_tlow(win, ff):
+def win_tlow(win, ff):
     # "win" is of type numpy.ndarray
     c_ii = (len(win)-1)//2
     c = win[c_ii]
     m = np.minimum(win[:c_ii].min(), win[c_ii+1:].min())
-    r = c <= ff*m
-    return r
+    return (m - c)
 
 
-def get_hotspots(data, sensor, params, locs, savedir):
+def get_hotspots(data, sensor, params, savedir):
 
     # get data and distances; data is expected to be a pandas.Series,
     # not pandas.DataFrame, containing only one column (either pm25 or
@@ -173,7 +170,10 @@ def get_hotspots(data, sensor, params, locs, savedir):
         os.makedirs(finaldir)
 
     res.to_csv(os.path.join(finaldir, 'table.csv'.format(suffix)), float_format='%.0f')
+    return
 
+
+def illustrate_hotspots(data, sensor, params, locs, savedir):
     # illustrate each hotspot occurrence on a combined time
     # series-cum-map plot. show all the type of hotspots in the
     # figures -- high-time/high-space, high-time/low-space,
@@ -330,23 +330,17 @@ if __name__ == '__main__':
     parser.add_argument('--end-dt', type=ts_type, help='End timestamp in IST (=UTC+5:30)')
     parser.add_argument('--win-time-radius', '-WTr', dest='wtr', type=int, default=1, 
                         help='Temporal window length for window hotspots (integral multiple of chosen res_time)')
-    parser.add_argument('--win-time-threshold-frac', '-WTf', dest='wttf', type=float, default=0.5, 
-                        help='Temporal threshold for window hotspots')
     parser.add_argument('--win-spatial-radius', '-WSr', dest='wsr', type=float, default=5, 
                         help='Spatial radius for window hotspots (km)')
-    parser.add_argument('--win-spatial-threshold-frac', '-WSf', dest='wstf', type=float, default=0.5, 
-                        help='Spatial threshold for window hotspots')
     parser.add_argument('--jump-smooth-radius', '-Jtr', dest='jtr', type=int, default=1, 
                         help='Window length for smoothing data for jump hotspots')
-    parser.add_argument('--jump-threshold-val', '-Jv', dest='jtv', type=float, 
-                        help='Threshold for jump hotspots')
     parser.add_argument('--jump-spatial-radius', '-Jsr', dest='jsr', type=float, default=5,
                         help='Spatial radius for jump hotspots (km)')
 
     args = parser.parse_args()
 
     # read in the necessary data files (location and sensor data)
-    filepath_data_kai = 'data/kaiterra/kaiterra_fieldeggid_{}_current_panel.csv'.format(args.res_time)
+    filepath_data_kai = 'data/kaiterra/kaiterra_fieldeggid_{}_current.csv'.format(args.res_time)
     filepath_data_gov = 'data/govdata/govdata_{}_current.csv'.format(args.res_time)
     filepath_locs_kai = 'data/kaiterra/kaiterra_locations.csv'
     filepath_locs_gov = 'data/govdata/govdata_locations.csv'
@@ -392,24 +386,12 @@ if __name__ == '__main__':
     data.sort_index(inplace=True)
     data = data.loc[(slice(None), slice(start_dt, end_dt))]
 
-    # default values for threshold
-    tv = 100 if args.sensor == 'pm25' else 200
-    if args.jtv is None:
-        args.jtv = tv
-
     # compute hotspots for each location and save them
     print('Hotspot parameters:')
-    print('wtr={} (x {}), wttf={:02.0f}%'.format(args.wtr, args.res_time, args.wttf*100))
-    print('wsr={} km, wstf={:02.0f}%'.format(args.wsr, args.wstf*100))
-    print('jtr={} (x {}), jtv={:03.0f} ug/m3, jsr={} km'.format(args.jtr, args.res_time, args.jtv, args.jsr))
+    print('wtr={} (x {}), wsr={} km'.format(args.wtr, args.res_time, args.wsr))
+    print('jtr={} (x {}), jsr={} km'.format(args.jtr, args.res_time, args.jsr))
 
-    hotspots_params = {'wtr' : args.wtr, 'wttf' : args.wttf,
-                       'wsr' : args.wsr, 'wstf' : args.wstf,
-                       'jtr' : args.jtr, 'jtv' : args.jtv, 'jsr' : args.jsr}
-
-    # suffixes = {'wint' : 'wtr{}_wttf{:02.0f}'.format(args.wtr, args.wttf*100),
-    #             'wins' : 'wsr{}_wstf{:02.0f}'.format(args.wsr, args.wstf*100),
-    #             'jump' : 'jtr{}_jtv{:03.0f}_jsr{}'.format(args.jtr, args.jtv, args.jsr)}
+    hotspots_params = {'wtr' : args.wtr, 'wsr' : args.wsr, 'jtr' : args.jtr, 'jsr' : args.jsr}
 
     savedir = os.path.join('output', 'hotspots_revised', args.source, 
                            '{}_{}'.format(start_dt.strftime('%Y%m%d'), end_dt.strftime('%Y%m%d')), 
@@ -418,4 +400,4 @@ if __name__ == '__main__':
         os.makedirs(savedir)
 
     # compute and save the hotspots
-    hotspots = get_hotspots(data, args.sensor, hotspots_params, locs, savedir)
+    hotspots = compute_hotspots(data, args.sensor, hotspots_params, savedir)
